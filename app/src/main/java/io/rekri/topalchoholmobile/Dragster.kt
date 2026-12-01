@@ -160,6 +160,13 @@ class Dragster : ViewModel() {
         _uiState.value = initialState()
     }
 
+    // Advance the race clock after the green light, before the driver's reaction.
+    fun waitForStart(timeDelta: Double) {
+        _uiState.update { state ->
+            if (state.finished) state else state.copy(elapsedTime = state.elapsedTime + timeDelta)
+        }
+    }
+
     // timeDelta [s]
     fun move(timeDelta: Double) {
         _uiState.update { state ->

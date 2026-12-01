@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private enum class RacePhase { Idle, Countdown, Ready, Racing, FalseStart }
+
 @Composable
 fun MainWidget(
     dragster: Dragster,
@@ -59,22 +61,36 @@ fun MainWidget(
 ) {
     val state by dragster.uiState.collectAsState()
     val scope = rememberCoroutineScope()
-    var launched by remember { mutableStateOf(false) }
+    var phase by remember { mutableStateOf(RacePhase.Idle) }
+    var countdown by remember { mutableStateOf(3) }
 
-    LaunchedEffect(launched) {
-        if (!launched) return@LaunchedEffect
+    LaunchedEffect(phase) {
+        if (phase == RacePhase.Countdown) {
+            for (number in 3 downTo 1) {
+                countdown = number
+                delay(1_000)
+            }
+            countdown = 0
+            phase = RacePhase.Ready
+        }
+    }
+
+    LaunchedEffect(phase) {
+        if (phase != RacePhase.Ready && phase != RacePhase.Racing) return@LaunchedEffect
 
         var previousFrameNanos = withFrameNanos { it }
         while (!dragster.uiState.value.finished) {
             val frameNanos = withFrameNanos { it }
-            dragster.move((frameNanos - previousFrameNanos) / 500_000_000.0)
+            val delta = (frameNanos - previousFrameNanos) / 500_000_000.0
+            if (phase == RacePhase.Ready) dragster.waitForStart(delta)
+            else dragster.move(delta)
             previousFrameNanos = frameNanos
         }
     }
 
     RpmVibration(
         rpm = state.rpm,
-        running = launched && !state.finished,
+        running = phase == RacePhase.Racing && !state.finished,
     )
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -86,27 +102,46 @@ fun MainWidget(
             speed = state.speed,
             modifier = Modifier.align(Alignment.TopCenter),
         )
+        if (phase == RacePhase.Countdown || phase == RacePhase.Ready || phase == RacePhase.FalseStart) {
+            Text(
+                text = if (phase == RacePhase.FalseStart) "FALSE START\nYOU LOSE" else countdown.toString(),
+                color = if (phase == RacePhase.FalseStart) Color(0xFFFF6868) else Color(0xFFFFD166),
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Black,
+                fontSize = 36.sp,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
         Buttons(
             launchButton = ButtonData(
                 func = {
-                    dragster.start()
-                    launched = true
+                    when (phase) {
+                        RacePhase.Idle -> phase = RacePhase.Countdown
+                        RacePhase.Countdown -> phase = RacePhase.FalseStart
+                        RacePhase.Ready -> {
+                            dragster.start()
+                            phase = RacePhase.Racing
+                        }
+
+                        else -> Unit
+                    }
                 },
-                label = "Launch",
-                enabled = !launched,
+                label = if (phase == RacePhase.Idle) "Launch" else "Start",
+                enabled = phase == RacePhase.Idle || phase == RacePhase.Countdown || phase == RacePhase.Ready,
             ),
             shiftButton = ButtonData(
                 func = { scope.launch { dragster.upGear() } },
                 label = "Shift gear",
-                enabled = launched && !state.finished,
+                enabled = phase == RacePhase.Racing && !state.finished,
             ),
             restartButton = ButtonData(
                 func = {
                     dragster.reset()
-                    launched = false
+                    phase = RacePhase.Idle
+                    countdown = 3
                 },
                 label = "Restart",
-                enabled = state.finished,
+                enabled = state.finished || phase == RacePhase.FalseStart,
             ),
             modifier = Modifier.align(Alignment.BottomCenter),
         )
