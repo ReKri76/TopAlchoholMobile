@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
+            MaterialTheme{
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     MainWidget(
                         modifier = Modifier.padding(innerPadding),

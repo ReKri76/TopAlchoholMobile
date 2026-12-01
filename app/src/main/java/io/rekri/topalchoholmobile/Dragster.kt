@@ -14,7 +14,7 @@ import kotlin.time.Duration.Companion.seconds
 class Dragster : ViewModel() {
 
     // rpm to torque [N*m]
-    val torqueCurve = listOf(
+    private val torqueCurve = listOf(
         3_000 to 760.0,
         3_500 to 841.0,
         4_000 to 908.0,
@@ -28,7 +28,7 @@ class Dragster : ViewModel() {
         7_400 to 882.0,
     )
 
-    val gearRatios = Stack<Double>()
+    private val gearRatios = Stack<Double>()
 
     private companion object {
         const val G = 9.80665                   // [m/s^2]
@@ -55,6 +55,7 @@ class Dragster : ViewModel() {
 
     @Volatile
     private var shifting = false
+
     @Volatile
     private var limiterCut = false
 
@@ -241,4 +242,4 @@ class Dragster : ViewModel() {
     }
 }
 
-//я ни хуя не понимаю, никогда больше не буду пытаться симулировать физику
+//я нихуя не понимаю, никогда больше не буду пытаться симулировать физику
