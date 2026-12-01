@@ -113,7 +113,7 @@ fun MainWidget(
             )
         }
         Buttons(
-            launchButton = ButtonData(
+            launchButton = RegularButton(
                 func = {
                     when (phase) {
                         RacePhase.Idle -> phase = RacePhase.Countdown
@@ -129,12 +129,13 @@ fun MainWidget(
                 label = if (phase == RacePhase.Idle) "Launch" else "Start",
                 enabled = phase == RacePhase.Idle || phase == RacePhase.Countdown || phase == RacePhase.Ready,
             ),
-            shiftButton = ButtonData(
+            shiftButton = SwitchGearButton(
                 func = { scope.launch { dragster.upGear() } },
                 label = "Shift gear",
                 enabled = phase == RacePhase.Racing && !state.finished,
+                hasMoreGearRatios = state.switchingEnabled
             ),
-            restartButton = ButtonData(
+            restartButton = RegularButton(
                 func = {
                     dragster.reset()
                     phase = RacePhase.Idle
@@ -272,47 +273,29 @@ fun Field(
     }
 }
 
-@Composable
-fun FieldLine(partOfWindow: Int, color: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(LocalWindowInfo.current.containerSize.height.dp / partOfWindow)
-            .background(color)
-    )
+interface ButtonData{
+    val func: () -> Unit
+    val label: String
+    val enabled: Boolean
 }
 
-@Composable
-fun Barrier(x: Float, modifier: Modifier = Modifier) {
+data class RegularButton(
+    override val func: () -> Unit,
+    override val label: String,
+    override val enabled: Boolean
+) : ButtonData
 
-    val width = LocalWindowInfo.current.containerSize.width
-
-    Canvas(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(width.dp / 900)
-    ) {
-        drawLine(
-            color = Color.Black,
-            start = Offset(width * x, 0f),
-            end = Offset(width * x, size.height),
-            strokeWidth = size.width,
-            cap = StrokeCap.Butt,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
-        )
-    }
-}
-
-data class ButtonData(
-    val func: () -> Unit,
-    val label: String,
-    val enabled: Boolean,
-)
+data class SwitchGearButton(
+    val hasMoreGearRatios : Boolean,
+    override val func: () -> Unit,
+    override val label: String,
+    override val enabled: Boolean
+) : ButtonData
 
 @Composable
 fun Buttons(
     launchButton: ButtonData,
-    shiftButton: ButtonData,
+    shiftButton: SwitchGearButton,
     restartButton: ButtonData,
     modifier: Modifier = Modifier,
 ) {
@@ -336,6 +319,7 @@ fun Buttons(
                 onClick = shiftButton.func,
                 shape = RectangleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC98722)),
+                enabled = shiftButton.hasMoreGearRatios
             ) {
                 Text(shiftButton.label)
             }

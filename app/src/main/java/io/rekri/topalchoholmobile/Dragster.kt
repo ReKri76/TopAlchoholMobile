@@ -70,6 +70,7 @@ class Dragster : ViewModel() {
         val distanceTraveled: Double,   // [m]
         val elapsedTime: Double = 0.0,  // [s]
         val finished: Boolean = false,
+        val switchingEnabled : Boolean = true
     )
 
     private fun initialState() = UiState(
@@ -79,6 +80,7 @@ class Dragster : ViewModel() {
         distanceTraveled = 0.0,
         elapsedTime = 0.0,
         finished = false,
+        switchingEnabled = gearRatios.size!=1
     )
 
     private val _uiState = MutableStateFlow(initialState())
@@ -242,7 +244,8 @@ class Dragster : ViewModel() {
             val rpm = rpmFor(state.speed, newRatio)
             state.copy(
                 rpm = rpm,
-                acceleration = accelerationFor(rpm, newRatio, state.speed)
+                acceleration = accelerationFor(rpm, newRatio, state.speed),
+                switchingEnabled = gearRatios.size!=1
             )
         }
         shifting = false
