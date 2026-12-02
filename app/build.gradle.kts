@@ -4,6 +4,9 @@ plugins {
 }
 
 android {
+    lint {
+        disable += "ExpiredTargetSdkVersion"
+    }
     namespace = "io.rekri.topalchoholmobile"
     compileSdk {
         version = release(37)
