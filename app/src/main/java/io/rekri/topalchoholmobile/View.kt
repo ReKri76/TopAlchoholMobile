@@ -56,17 +56,17 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 private val Context.resultsDataStore by preferencesDataStore(name = "race_results")
 private val bestTimesKey = stringPreferencesKey("best_times")
 
 private val gson = Gson()
-private val raceResultsType = object : TypeToken<List<Double>>() {}.type
 
 
 private enum class RacePhase { Idle, Countdown, Ready, Racing, FalseStart }
@@ -114,15 +114,24 @@ fun MainWidget(
         if (!state.finished) return@LaunchedEffect
 
         context.resultsDataStore.edit { preferences ->
-            val results = runCatching {
-                gson.fromJson<List<Double>>(preferences[bestTimesKey], raceResultsType) ?: emptyList()
+            val savedTimes = runCatching {
+                gson.fromJson(preferences[bestTimesKey], Array<Double>::class.java)?.toList() ?: emptyList()
             }.getOrDefault(emptyList())
-            if (state.elapsedTime !in results) {
-                preferences[bestTimesKey] = gson.toJson(
-                    (results + state.elapsedTime).sorted().take(10),
-                    raceResultsType,
-                )
+
+            val roundedSavedTimes = savedTimes.map { time ->
+                val milliseconds = (time * 1_000).roundToLong()
+                milliseconds / 1_000.0
             }
+            val raceTimeMilliseconds = (state.elapsedTime * 1_000).roundToLong()
+            val raceTimeSeconds = raceTimeMilliseconds / 1_000.0
+
+            val allTimes = roundedSavedTimes + raceTimeSeconds
+            val uniqueTimes = allTimes.distinct()
+            val fastestFirst = uniqueTimes.sorted()
+            val bestTenTimes = fastestFirst.take(10)
+
+            val resultsJson = gson.toJson(bestTenTimes)
+            preferences[bestTimesKey] = resultsJson
         }
     }
 
@@ -131,7 +140,7 @@ fun MainWidget(
         running = phase == RacePhase.Racing && !state.finished,
     )
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
         Field()
         RaceCar(distanceTraveled = state.distanceTraveled)
         RaceStats(
@@ -192,7 +201,7 @@ fun MainWidget(
     if (showBestTimes) {
         BestTimesDialog(
             results = runCatching {
-                gson.fromJson<List<Double>>(preferences[bestTimesKey], raceResultsType) ?: emptyList()
+                gson.fromJson(preferences[bestTimesKey], Array<Double>::class.java)?.toList() ?: emptyList()
             }.getOrDefault(emptyList()),
             onDismiss = { showBestTimes = false },
         )
