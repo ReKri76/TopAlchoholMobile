@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.ui.res.painterResource
+
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -57,6 +62,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,6 +85,8 @@ fun MainWidget(
 ) {
     val context = LocalContext.current
     val state by dragster.uiState.collectAsState()
+    val settings by dragster.settings.collectAsState()
+    var shiftJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val preferences by context.resultsDataStore.data.collectAsState(initial = emptyPreferences())
 
@@ -149,6 +157,15 @@ fun MainWidget(
             speed = state.speed,
             modifier = Modifier.align(Alignment.TopCenter),
             onViewBestResults = { showBestTimes = true },
+            settings = settings,
+            onSaveSettings = { updatedSettings ->
+                shiftJob?.cancel()
+                phase = RacePhase.Idle
+                lightStep = 0
+                dragster.wheelRadius = updatedSettings.wheelRadius
+                dragster.finalDrive = updatedSettings.finalDrive
+                dragster.gearRatios = updatedSettings.gearRatios
+            },
         )
         if (phase != RacePhase.Racing) {
             StartLights(
@@ -175,7 +192,7 @@ fun MainWidget(
                 enabled = phase == RacePhase.Idle || phase == RacePhase.Countdown || phase == RacePhase.Ready,
             ),
             shiftButton = SwitchGearButton(
-                func = { scope.launch { dragster.upGear() } },
+                func = { shiftJob = scope.launch { dragster.upGear() } },
                 label = "Shift gear",
                 enabled = phase == RacePhase.Racing && !state.finished,
                 hasMoreGearRatios = state.switchingEnabled
@@ -211,15 +228,18 @@ fun MainWidget(
 @Composable
 private fun MenuButton(
     onViewBestResults: () -> Unit,
+    settings: CarSettings,
+    onSaveSettings: (CarSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
 
     Box(
         modifier = modifier
             .size(screenWidth * 0.13f)
             .background(Color(0xFF161B2D))
-            .clickable(role = Role.Button, onClick = onViewBestResults)
+            .clickable(role = Role.Button) { showMenu = true }
             .semantics { contentDescription = "Menu" },
         contentAlignment = Alignment.Center,
     ) {
@@ -232,6 +252,170 @@ private fun MenuButton(
                 )
             }
         }
+    }
+    if (showMenu) {
+        AlertDialog(
+            onDismissRequest = { showMenu = false },
+            modifier = Modifier.border(2.dp, Color(0xFFFFD166)),
+            shape = RectangleShape,
+            containerColor = Color(0xFF161B2D),
+            titleContentColor = Color(0xFFFFD166),
+            title = {
+                Text("MENU", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(LocalConfiguration.current.screenHeightDp.dp * 0.015f),
+                ) {
+                    Button(
+                        onClick = {
+                            showMenu = false
+                            onViewBestResults()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .border(2.dp, Color(0xFFFFD166), RectangleShape),
+                        shape = RectangleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF161B2D),
+                            contentColor = Color(0xFFFFD166),
+                        ),
+                    ) {
+                        Text("VIEW BEST RESULTS", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    }
+                    CarSettingsForm(
+                        settings = settings,
+                        onSave = { updatedSettings ->
+                            onSaveSettings(updatedSettings)
+                            showMenu = false
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showMenu = false },
+                    shape = RectangleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF394B70)),
+                ) {
+                    Text("CLOSE", fontFamily = FontFamily.Monospace)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CarSettingsForm(
+    settings: CarSettings,
+    onSave: (CarSettings) -> Unit,
+) {
+    var wheelRadius by remember { mutableStateOf(settings.wheelRadius) }
+    var finalDrive by remember { mutableStateOf(settings.finalDrive) }
+    var gearRatios by remember { mutableStateOf(settings.gearRatios.toList()) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(LocalConfiguration.current.screenHeightDp.dp * 0.012f),
+    ) {
+        Text(
+            "CAR SETTINGS",
+            color = Color(0xFFFFD166),
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
+        CarSettingsSlider(
+            label = "WHEEL RADIUS",
+            value = wheelRadius,
+            valueLabel = "${"%.4f".format(wheelRadius)} m",
+            valueRange = minOf(0.2, settings.wheelRadius)..maxOf(0.8, settings.wheelRadius),
+            onValueChange = { wheelRadius = it },
+        )
+        CarSettingsSlider(
+            label = "FINAL DRIVE",
+            value = finalDrive,
+            valueLabel = "%.2f".format(finalDrive),
+            valueRange = minOf(1.0, settings.finalDrive)..maxOf(8.0, settings.finalDrive),
+            onValueChange = { finalDrive = it },
+        )
+        gearRatios.forEachIndexed { index, ratio ->
+            val savedRatio = settings.gearRatios.getOrNull(index) ?: ratio
+            CarSettingsSlider(
+                label = "GEAR ${index + 1}",
+                value = ratio,
+                valueLabel = "%.2f".format(ratio),
+                valueRange = minOf(0.5, savedRatio)..maxOf(5.0, savedRatio),
+                onValueChange = { updatedRatio ->
+                    gearRatios = gearRatios.toMutableList().also { it[index] = updatedRatio }
+                },
+            )
+        }
+        Button(
+            onClick = {
+                val defaults = CarSettings()
+                wheelRadius = defaults.wheelRadius
+                finalDrive = defaults.finalDrive
+                gearRatios = defaults.gearRatios
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RectangleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF394B70)),
+        ) {
+            Text("TO DEFAULT", fontFamily = FontFamily.Monospace)
+        }
+        Text(
+            "Saving resets the race.",
+            color = Color(0xFFADB5CE),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+        )
+        Button(
+            onClick = {
+                val updatedSettings = CarSettings(
+                    wheelRadius = wheelRadius,
+                    finalDrive = finalDrive,
+                    gearRatios = gearRatios,
+                )
+                onSave(updatedSettings)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RectangleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFFFD166),
+                contentColor = Color(0xFF161B2D),
+            ),
+        ) {
+            Text("SAVE SETTINGS", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun CarSettingsSlider(
+    label: String,
+    value: Double,
+    valueLabel: String,
+    valueRange: ClosedFloatingPointRange<Double>,
+    onValueChange: (Double) -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, color = Color(0xFFADB5CE), fontFamily = FontFamily.Monospace)
+            Text(valueLabel, color = Color.White, fontFamily = FontFamily.Monospace)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.toDouble()) },
+            valueRange = valueRange.start.toFloat()..valueRange.endInclusive.toFloat(),
+            modifier = Modifier.fillMaxWidth(),
+            colors = SliderDefaults.colors(
+                thumbColor = Color(0xFFFFD166),
+                activeTrackColor = Color(0xFFFFD166),
+                inactiveTrackColor = Color(0xFF394B70),
+            ),
+        )
     }
 }
 
@@ -374,6 +558,8 @@ private fun RaceStats(
     elapsedTime: Double,
     speed: Double,
     onViewBestResults: () -> Unit,
+    settings: CarSettings,
+    onSaveSettings: (CarSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
@@ -390,7 +576,11 @@ private fun RaceStats(
         StatCell("DISTANCE", "${"%.1f".format(distanceTraveled)} m")
         StatCell("TIME", "${"%.3f".format(elapsedTime)} s")
         StatCell("SPEED", "${"%.0f".format(speed * 3.6)} km/h")
-        MenuButton(onViewBestResults = onViewBestResults)
+        MenuButton(
+            onViewBestResults = onViewBestResults,
+            settings = settings,
+            onSaveSettings = onSaveSettings,
+        )
     }
 }
 

@@ -11,7 +11,35 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.seconds
 
-class Dragster : ViewModel() {
+class Dragster(
+    wheelRadius: Double = 0.4572,
+    finalDrive: Double = 4.1,
+    gearRatios: List<Double> = listOf(2.48, 1.48, 1.0),
+) : ViewModel() {
+
+    private val _settings = MutableStateFlow(CarSettings(wheelRadius, finalDrive, gearRatios.toList()))
+    val settings: StateFlow<CarSettings> = _settings.asStateFlow()
+
+    var wheelRadius: Double
+        get() = _settings.value.wheelRadius
+        set(value) {
+            _settings.value = _settings.value.copy(wheelRadius = value)
+            reset()
+        }
+
+    var finalDrive: Double
+        get() = _settings.value.finalDrive
+        set(value) {
+            _settings.value = _settings.value.copy(finalDrive = value)
+            reset()
+        }
+
+    var gearRatios: List<Double>
+        get() = _settings.value.gearRatios.toList()
+        set(value) {
+            _settings.value = _settings.value.copy(gearRatios = value.toList())
+            reset()
+        }
 
     // rpm to torque [N*m]
     private val torqueCurve = listOf(
@@ -28,7 +56,7 @@ class Dragster : ViewModel() {
         7_400 to 882.0,
     )
 
-    private val gearRatios = Stack<Double>()
+    private val remainingGearRatios = Stack<Double>()
 
     private companion object {
         const val G = 9.80665                   // [m/s^2]
@@ -38,10 +66,10 @@ class Dragster : ViewModel() {
         const val REAR_WEIGHT_SHARE = 0.55      // [0..1]
         const val CG_HEIGHT = 0.55              // [m]
         const val WHEELBASE = 3.2               // [m]
-        const val WHEEL_RADIUS = 0.4572         // [m]
+
         const val TRACTION_COEF = 4.0           // dimensionless
         const val ROLLING_COEF = 0.015          // dimensionless
-        const val FINAL_DRIVE = 4.1             // dimensionless
+
         const val DRIVETRAIN_EFFICIENCY = 0.95  // [0..1]
         const val GRADE_ANGLE = 0.0             // [rad]
         const val FRONTAL_AREA = 2.5            // [m^2]
@@ -70,7 +98,7 @@ class Dragster : ViewModel() {
         val distanceTraveled: Double,   // [m]
         val elapsedTime: Double = 0.0,  // [s]
         val finished: Boolean = false,
-        val switchingEnabled : Boolean = true
+        val switchingEnabled: Boolean = true
     )
 
     private fun initialState() = UiState(
@@ -80,22 +108,20 @@ class Dragster : ViewModel() {
         distanceTraveled = 0.0,
         elapsedTime = 0.0,
         finished = false,
-        switchingEnabled = gearRatios.size!=1
+        switchingEnabled = remainingGearRatios.size != 1
     )
 
     private val _uiState = MutableStateFlow(initialState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     private fun resetGears() {
-        gearRatios.clear()
-        gearRatios.push(1.0)
-        gearRatios.push(1.48)
-        gearRatios.push(2.48)
+        remainingGearRatios.clear()
+        remainingGearRatios.addAll(_settings.value.gearRatios.reversed())
     }
 
     // [rpm per m/s]
     private fun rpmPerSpeed(gear: Double) =
-        60.0 * gear * FINAL_DRIVE / (2 * Math.PI * WHEEL_RADIUS)
+        60.0 * gear * finalDrive / (2 * Math.PI * wheelRadius)
 
     // speed [m/s] -> [rpm]
     private fun rawRpm(speed: Double, gear: Double): Int =
@@ -125,7 +151,7 @@ class Dragster : ViewModel() {
         limiterCut: Boolean = false
     ): Double {
         val torque = if (limiterCut) ENGINE_BRAKING_TORQUE else torqueFor(rpm)                     // [N*m]
-        val driveForce = torque * gear * FINAL_DRIVE * DRIVETRAIN_EFFICIENCY / WHEEL_RADIUS        // [N]
+        val driveForce = torque * gear * finalDrive * DRIVETRAIN_EFFICIENCY / wheelRadius        // [N]
         val q = 0.5 * AIR_DENSITY * speed * speed                                                  // [Pa]
         val drag = q * CD * FRONTAL_AREA                                                           // [N]
         val downforce = q * DOWNFORCE_CL_A                                                         // [N]
@@ -147,7 +173,7 @@ class Dragster : ViewModel() {
 
     fun start() {
         _uiState.update { state ->
-            val gear = gearRatios.peek()
+            val gear = remainingGearRatios.peek()
             val rpm = torqueCurve.first().first
             state.copy(
                 rpm = rpm,
@@ -180,7 +206,7 @@ class Dragster : ViewModel() {
                     elapsedTime = state.elapsedTime + timeDelta                            // [s]
                 )
             } else {
-                val gear = gearRatios.peek()
+                val gear = remainingGearRatios.peek()
                 val limiterRpm = torqueCurve.last().first                                  // [rpm]
 
                 val speed = (state.speed + state.acceleration * timeDelta).coerceAtLeast(0.0)  // [m/s]
@@ -228,13 +254,13 @@ class Dragster : ViewModel() {
     }
 
     suspend fun upGear() {
-        if (gearRatios.size <= 1 || shifting || _uiState.value.finished) return
+        if (remainingGearRatios.size <= 1 || shifting || _uiState.value.finished) return
         shifting = true
 
         _uiState.update { it.copy(acceleration = 0.0) }
 
-        gearRatios.pop()
-        val newRatio = gearRatios.peek()
+        remainingGearRatios.pop()
+        val newRatio = remainingGearRatios.peek()
 
         delay(0.1.seconds)
 
@@ -245,7 +271,7 @@ class Dragster : ViewModel() {
             state.copy(
                 rpm = rpm,
                 acceleration = accelerationFor(rpm, newRatio, state.speed),
-                switchingEnabled = gearRatios.size!=1
+                switchingEnabled = remainingGearRatios.size != 1
             )
         }
         shifting = false
