@@ -43,3 +43,6 @@
 - Persist best times with DataStore preferences and Gson, used directly: no UUIDs, no race-result wrapper objects, no custom Gson parsing helpers.
 - Store only the ten fastest unique times. An equal time is not added again.
 - Keep the leaderboard's behavior and styling consistent with the main arcade UI.
+- Keep result-saving logic explicit and easy to follow. Prefer named intermediate steps over compact transformation chains, even if this takes more lines.
+- Avoid anonymous Gson `TypeToken` subclasses for race times. Use `Array<Double>::class.java` and convert to a list; serialize directly with Gson.
+- Round race times to the nearest millisecond before saving and checking uniqueness, so stored precision matches the three-decimal display.
